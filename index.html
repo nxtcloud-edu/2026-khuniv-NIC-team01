@@ -5,8 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>학교 근처에서 뭐하지? – KHU</title>
 
-<!-- ★ 카카오맵 SDK (JavaScript 키 직접 삽입) -->
-<script src="https://dapi.kakao.com/v2/maps/sdk.js?appkey=REMOVED_REPOSITORY_KEY&libraries=services"></script>
+<!-- 환경별 공개 지도 설정. 실제 값은 Git에 저장하지 않습니다. -->
+<script src="kakao-config.local.js"></script>
+<script src="load-kakao-sdk.js" defer></script>
 
 <style>
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -572,13 +573,7 @@ input[type=range]::-webkit-slider-thumb {
 <div class="toast" id="toast"></div>
 
 <script>
-/* ══════════════════════════════════════════
-   ★ API 키 설정
-══════════════════════════════════════════ */
-const KMA_API_KEY = 'REMOVED_REPOSITORY_KEY';
-
-const KMA_NX = 63;
-const KMA_NY = 121;
+// 실제 날씨 키는 브라우저에 두지 않습니다. 현재는 모의 날씨를 사용합니다.
 
 /* ══════════════════════════════════════════
    출발지 목록
@@ -678,55 +673,10 @@ function updateClock() {
 setInterval(updateClock, 1000); updateClock();
 
 /* ══════════════════════════════════════════
-   날씨 – 기상청 초단기예보 API
+   날씨 – 키 없이 사용하는 모의 데이터
 ══════════════════════════════════════════ */
-async function fetchWeather() {
-  document.getElementById('wDetail').textContent = '날씨 정보 불러오는 중...';
-  try {
-    const now  = new Date();
-    const pad  = n => String(n).padStart(2,'0');
-    const date = `${now.getFullYear()}${pad(now.getMonth()+1)}${pad(now.getDate())}`;
-
-    let bh = now.getHours();
-    if (now.getMinutes() < 30) bh -= 1;
-    if (bh < 0) bh = 23;
-    const baseTime = pad(bh) + '30';
-
-    const url = `https://apis.data.go.kr/1360000/VilageFcstInfoService_2.0/getUltraSrtFcst`
-      + `?serviceKey=${KMA_API_KEY}&pageNo=1&numOfRows=60&dataType=JSON`
-      + `&base_date=${date}&base_time=${baseTime}&nx=${KMA_NX}&ny=${KMA_NY}`;
-
-    const res  = await fetch(url);
-    const data = await res.json();
-    const items = data?.response?.body?.items?.item || [];
-
-    let T1H=null, PTY=null, SKY=null, WSD=null;
-    const firstTime = items[0]?.fcstTime;
-    items.forEach(it => {
-      if (it.fcstTime !== firstTime) return;
-      if (it.category==='T1H') T1H = it.fcstValue;
-      if (it.category==='PTY') PTY = it.fcstValue;
-      if (it.category==='SKY') SKY = it.fcstValue;
-      if (it.category==='WSD') WSD = it.fcstValue;
-    });
-
-    const pty = parseInt(PTY||0);
-    state.isRaining = pty > 0;
-
-    const skyMap = { 1:'맑음', 3:'구름많음', 4:'흐림' };
-    const ptyMap = { 0:'', 1:'비', 2:'비/눈', 3:'눈', 4:'소나기' };
-    const icon = pty>0 ? '🌧️' : (parseInt(SKY)<=1 ? '☀️' : parseInt(SKY)===3 ? '⛅' : '☁️');
-
-    state.weather = { temp:T1H, pty, icon };
-    document.getElementById('wIcon').textContent = icon;
-    document.getElementById('wTemp').textContent = T1H ? `${T1H}°C` : '--°C';
-    document.getElementById('wDetail').textContent =
-      `수원 영통동 · ${skyMap[parseInt(SKY)]||'--'}${ptyMap[pty]?' · '+ptyMap[pty]:''} · 풍속 ${WSD||'--'}m/s`;
-
-  } catch(e) {
-    console.warn('기상청 API 오류, 모의 데이터 사용:', e);
-    useMockWeather();
-  }
+function fetchWeather() {
+  useMockWeather();
 }
 
 function useMockWeather() {
@@ -737,7 +687,7 @@ function useMockWeather() {
   state.weather = { temp, pty:0, icon:'☀️' };
   document.getElementById('wIcon').textContent = '☀️';
   document.getElementById('wTemp').textContent = `${temp}°C`;
-  document.getElementById('wDetail').textContent = `수원 영통동 (날씨 API 연결 중...)`;
+  document.getElementById('wDetail').textContent = `수원 영통동 (모의 날씨 · 실제 관측값 아님)`;
 }
 
 fetchWeather();
@@ -1009,7 +959,7 @@ let kakaoMarkers = [];
 let mapVisible = true;
 
 function initKakaoMap(places) {
-  if (typeof kakao === 'undefined') return;
+  if (typeof kakao === 'undefined' || typeof kakao.maps.Map !== 'function') return;
 
   const origin = state.loc;
   const container = document.getElementById('kakaoMap');
@@ -1070,6 +1020,10 @@ function initKakaoMap(places) {
     kakaoMapObj.setBounds(bounds);
   }
 }
+
+window.addEventListener('kakao-map-ready', () => {
+  if (state.loc) initKakaoMap(state.allRecs.slice(0, 5));
+});
 
 function toggleMap() {
   mapVisible = !mapVisible;
